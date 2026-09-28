@@ -7,11 +7,6 @@ from urllib.parse import urljoin
 
 import requests
 
-from release_tree.dev_release import dev_release
-from release_tree.long_term import long_term
-from release_tree.stable_branch import stable_branch
-from release_tree.testing_release import testing_release
-
 DOWNLOAD_BASE_DIR = "downloads"
 OFFICIAL_CHANGELOG_URL = "https://mikrotik.com/download/changelogs"
 DOWNLOAD_ROOT_URL = "https://download.mikrotik.com/routeros/"
@@ -134,23 +129,15 @@ def fetch_official_versions(branch, session=requests, timeout=30):
     return unique(versions + ARCHIVE_ONLY_VERSIONS.get(branch, []))
 
 
-def offline_versions(branch, use_static=False, changelog_path="changelog.txt"):
-    """Return versions from one of the repository's offline snapshots."""
-    if use_static:
-        by_branch = {
-            1: long_term,
-            2: stable_branch,
-            3: testing_release,
-            4: dev_release,
-        }
-    else:
-        parsed = parse_changelog(changelog_path)
-        by_branch = {
-            1: parsed["long_term"],
-            2: parsed["stable"],
-            3: parsed["testing"],
-            4: parsed["development"],
-        }
+def offline_versions(branch, changelog_path="changelog.txt"):
+    """Return versions from the repository's offline changelog snapshot."""
+    parsed = parse_changelog(changelog_path)
+    by_branch = {
+        1: parsed["long_term"],
+        2: parsed["stable"],
+        3: parsed["testing"],
+        4: parsed["development"],
+    }
 
     if branch == 5:
         return unique(
@@ -164,7 +151,6 @@ def offline_versions(branch, use_static=False, changelog_path="changelog.txt"):
 def get_versions_for_branch(
     branch,
     use_official=True,
-    use_static=False,
     changelog_path="changelog.txt",
     session=requests,
 ):
@@ -176,7 +162,7 @@ def get_versions_for_branch(
             print(f"[!] Could not read the official changelog: {error}")
             print("[!] Falling back to the local changelog snapshot")
 
-    return offline_versions(branch, use_static, changelog_path)
+    return offline_versions(branch, changelog_path)
 
 
 def arch_selection():
@@ -400,14 +386,9 @@ def main():
         help="Download one NPK file from a selected branch",
     )
 
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument(
+    parser.add_argument(
         "--offline", action="store_true",
         help="Use changelog.txt instead of MikroTik's live historical changelog",
-    )
-    source.add_argument(
-        "--static", action="store_true",
-        help="Use the legacy release_tree Python lists",
     )
     parser.add_argument(
         "-c", "--changelog", default="changelog.txt",
@@ -432,8 +413,7 @@ def main():
     args = parser.parse_args()
 
     version_options = {
-        "use_official": not args.offline and not args.static,
-        "use_static": args.static,
+        "use_official": not args.offline,
         "changelog_path": args.changelog,
     }
 

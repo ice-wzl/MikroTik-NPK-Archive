@@ -15,82 +15,108 @@
 - Additionally I am releasing the tool I used to pull their repo of .npk files. If you want to check if an .npk in this repo is backdoored simply use the tool to pull the identical version and compare SHA-256 hashes :)
 
 ## How do I use the download tool?
-- Its pretty simple it has two modes of operation, either pull all version from a particular branch, or pull one version.
-````
-python3 npk_downloader.py --help
-usage: npk_downloader.py [-h] [-a | -s]
 
-options:
-  -h, --help    show this help message and exit
-  -a, --all     Download all .npk files from a specific branch
-  -s, --single  Download single .npk file from a branch
+The downloader has two interactive modes: download one RouterOS package, or
+download every available package from a selected release branch. It requires
+Python 3 and the `requests` package:
+
+````bash
+python3 -m pip install requests
+python3 npk_downloader.py --help
 ````
-### Single Version 
-- Simply pick the branch, version and architecture you wish to pull. By default the tool reads MikroTik's live historical changelog, so newly published releases do not require a code update. Use `--offline` for the bundled `changelog.txt` snapshot or `--static` for the legacy Python lists.
-- The architecture menu includes historical MIPS-LE packages. The downloader also accounts for MikroTik's filename changes: v6 and older use `routeros-ARCH-VERSION.npk` (`powerpc` for PPC), while v7 uses `routeros-VERSION-ARCH.npk` and omits the architecture from x86 filenames.
-- Select `All historical releases` to cover every version currently exposed by MikroTik's changelog, regardless of release channel. The tool also includes 6.21 and 6.32, whose packages remain on MikroTik's server even though the changelog omits them. MikroTik's current official history and versioned archive go back to RouterOS 3.30; older 2.x releases are not available through the same archive layout.
-- To avoid storing a package twice, point `--existing-dir` at an existing archive. The complete tree is scanned once, across all release channels, and packages are compared by version and architecture. This also recognizes the older reversed v7 filenames already present in some archives:
+
+By default, version lists come from MikroTik's live historical changelog. If
+that request fails, the downloader automatically falls back to the bundled
+`changelog.txt` snapshot. You can explicitly select that offline source with:
+
+- `--offline` to use `changelog.txt` (or the file supplied with `--changelog`)
+
+The architecture menu includes ARM, ARM64, MIPS-BE, MIPS-LE, MMIPS, SMIPS,
+TILE, PPC, and x86. The downloader handles MikroTik's different package naming
+schemes automatically: RouterOS v6 and older use
+`routeros-ARCH-VERSION.npk` (`powerpc` for PPC), while v7 normally uses
+`routeros-VERSION-ARCH.npk` and omits the architecture from x86 filenames.
+
+### Download one package
+
+Run single-package mode and follow the prompts to choose an architecture,
+release branch, and version:
+
+````bash
+python3 npk_downloader.py --single
 ````
+
+Packages are written to `downloads/BRANCH/ARCH/` by default. To choose a
+different archive root, use `--download-dir`:
+
+````bash
+python3 npk_downloader.py --single --download-dir /var/www/html/downloads
+````
+
+### Download a release branch
+
+Run all-package mode and select a branch from the menu:
+
+````bash
+python3 npk_downloader.py --all
+````
+
+For a server archive, point both options at the existing download tree:
+
+````bash
 python3 npk_downloader.py --all \
   --existing-dir /var/www/html/downloads \
   --download-dir /var/www/html/downloads
 ````
 
-`--existing-dir` controls where the downloader looks for duplicates;
-`--download-dir` controls where new packages are written. When both paths are
-the same, new files merge into the existing branch/architecture tree without
-overwriting packages already indexed there.
+Run this command once for each release branch you want to update. Selecting
+`All historical releases` is also supported, but it stores the aggregate under
+`downloads/all/`; select Long-term, Stable, Testing, and Development separately
+when you want to preserve those branch directories.
+
+`--existing-dir` recursively indexes packages that are already present and
+skips duplicates by RouterOS version and architecture, even if an older v7 file
+uses the reversed filename order. The option may be supplied more than once.
+`--download-dir` controls where newly downloaded
+`BRANCH/ARCH/FILENAME.npk` files are written. Downloads use a temporary `.part`
+file and are moved into place only after the transfer completes.
+
+The live and offline histories include RouterOS releases back to 3.30. The
+downloader also includes 6.21 and 6.32, whose packages remain on MikroTik's
+server even though they are omitted from the current historical changelog.
+Older 2.x releases are not available through the same archive layout.
 
 ### Rebuild the web index
 
-After changing the server archive, rebuild the site index directly from the
-download tree:
+After downloading packages, run `build_index.py` against the same download
+root. For a local checkout using the default `downloads/` directory:
 
+````bash
+python3 build_index.py
 ````
+
+For the web server archive:
+
+````bash
 sudo python3 build_index.py \
   --downloads-dir /var/www/html/downloads \
   --output /var/www/html/firmware.json
 ````
 
-The output is written to a temporary file and then atomically replaces the old
-index, so the website will not observe a partially written JSON document.
-````
-python3 npk_downloader.py -s
-Downloading single .npk file from True
-1 arm
-2 arm64
-3 mipsbe
-4 mmips
-5 smips
-6 tile
-7 ppc
-8 x86
-[+] Select your arch: 1
-1 Long-term release tree
-2 Stable release tree
-3 Testing release tree
-4 Development release tree
-[+] Select your branch: 1
-[+] Type the version you want
-6.49.10, 6.49.8, 6.48.7, 6.48.6, 6.48.5, 6.47.10, 6.47.9, 6.46.8, 6.46.7, 6.45.9, 6.45.8, 6.44.6, 6.44.5, 6.43.16, 6.43.15, 6.43.14, 6.43.13, 6.42.12, 6.42.11, 6.42.10, 6.42.9, 6.40.9, 6.40.8, 6.40.7, 6.40.6, 6.39.3, 6.38.7, 6.37.5, 6.37.4, 6.34.6, 6.34.5, 6.32.4, 6.32.3, 6.30.4, 6.30.2, 6.30.1
->>> 6.48.6 
-[+] Target url:
-https://download.mikrotik.com/routeros/6.48.6/routeros-arm-6.48.6.npk
-[+] Status Code: 200
+The indexer scans `BRANCH/ARCH/*.npk`, generates the branch, architecture,
+filename, and download URL consumed by `index.html`, and sorts the results. It
+writes to a temporary file before atomically replacing `firmware.json`, so the
+website never reads a partially generated index. Nginx does not need to be
+reloaded after rebuilding this static JSON file.
 
-╰─⠠⠵ ls *.npk
-routeros-arm-6.48.6.npk
-````
-### Pull All
-- Simply run the tool with the `-a` option and select the branch you wish to rip. Again the valid version were built from the MikroTik changelogs.
-````
-python3 npk_downloader.py -a
-1 Long-term release tree
-2 Stable release tree
-3 Testing release tree
-4 Development release tree
-[+] Select your branch: 2
-````
+### Typical server update workflow
+
+1. Run `npk_downloader.py --all` for each branch you maintain, using the same
+   `/var/www/html/downloads` path for `--existing-dir` and `--download-dir`.
+2. Run `build_index.py` to regenerate `/var/www/html/firmware.json`.
+3. Refresh the website and verify the new packages appear in the branch,
+   architecture, and version filters.
+
 ## What do I do with an .npk file
 - The easiest way to examine the firmware is to dump it with `binwalk`
 - Simply run `binwalk -e routeros.npk`
